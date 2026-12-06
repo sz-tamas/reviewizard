@@ -234,6 +234,7 @@ pub(super) fn parse(file: &str, source: &str, tokens: &[Token]) -> File {
             ),
         );
     }
+    super::next::register(file, source, tokens, &mut output);
     let mut nodes = BTreeSet::new();
     for i in 0..tokens.len() {
         if !matches!(tokens[i].text, "const" | "let" | "var") {

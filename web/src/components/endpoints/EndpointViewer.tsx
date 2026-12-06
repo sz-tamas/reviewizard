@@ -24,7 +24,7 @@ function emptyInventory(data: Awaited<ReturnType<typeof api.projectEndpoints>>) 
     case "no_endpoints":
       return data.unregistered.length
         ? "No registered endpoints found. Switch to Unregistered to inspect detached routes."
-        : `No endpoints found in ${data.languages.join(", ")} source. The index supports Axum, Express, Fastify, FastAPI, and Flask.`;
+        : `No endpoints found in ${data.languages.join(", ")} source. The index supports Axum, Express, Fastify, FastAPI, Flask, and Next.js App Router.`;
     case "ready":
       return "No matching endpoints.";
   }

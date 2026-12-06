@@ -2125,3 +2125,88 @@ app.register_blueprint(bp)
     );
     assert_eq!(python["responses"][0]["status"], 404);
 }
+
+#[tokio::test]
+async fn endpoint_index_discovers_next_app_router_bff_handlers() {
+    use serde_json::json;
+    let fixture = Fixture::new();
+    for (path, source) in [
+        (
+            "client/src/app/(bff)/api/backend/[...path]/route.ts",
+            r#"
+async function forward(request: Request) {
+    await fetch(upstream, { headers: request.headers });
+    return Response.json({ error: "Backend unavailable" }, { status: 502 });
+}
+export const GET = forward;
+export const POST = forward;
+export { forward as PATCH };
+"#,
+        ),
+        (
+            "client/src/app/api/documents/[id]/route.js",
+            r#"
+export const GET = () => new Response(null, { status: 204 });
+function POST() {}
+"#,
+        ),
+        (
+            "client/src/app/api/[[...rest]]/route.ts",
+            r#"export { handle as OPTIONS } from "./handler";"#,
+        ),
+        (
+            "client/src/app/api/[[...rest]]/handler.ts",
+            r#"export function handle() { return new Response(null, { status: 204 }); }"#,
+        ),
+        (
+            "client/src/app/_private/route.ts",
+            "export function GET() {}",
+        ),
+        ("client/src/lib/route.ts", "export function GET() {}"),
+    ] {
+        let path = fixture.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let app = fixture.app();
+    let (code, project) =
+        send_json(&app, "POST", "/api/projects", json!({"path": fixture.0})).await;
+    assert_eq!(code, StatusCode::OK);
+    let url = format!("/api/projects/{}/endpoints", project["id"]);
+    let (code, result) = send_json(&app, "GET", &url, json!(null)).await;
+    assert_eq!(code, StatusCode::OK);
+    let routes = result["registered"].as_array().unwrap();
+    assert_eq!(routes.len(), 5, "{result}");
+    for method in ["GET", "POST", "PATCH"] {
+        let proxy = routes
+            .iter()
+            .find(|route| route["method"] == method && route["path"] == "/api/backend/[...path]")
+            .unwrap();
+        assert_eq!(proxy["handler"], "forward");
+        assert_eq!(proxy["source"]["line"], 2);
+        assert!(proxy["code"].as_str().unwrap().contains("await fetch"));
+        assert!(
+            proxy["request"]
+                .to_string()
+                .contains("Path parameter: path")
+        );
+        assert_eq!(proxy["responses"][0]["status"], 502);
+    }
+    let options = routes
+        .iter()
+        .find(|route| route["method"] == "OPTIONS")
+        .unwrap();
+    assert_eq!(options["path"], "/api/[[...rest]]");
+    assert_eq!(
+        options["source"]["file"],
+        "client/src/app/api/[[...rest]]/handler.ts"
+    );
+    assert_eq!(options["responses"][0]["status"], 204);
+    assert!(
+        routes
+            .iter()
+            .any(|route| route["path"] == "/api/documents/[id]"
+                && route["method"] == "GET"
+                && route["responses"][0]["status"] == 204)
+    );
+}

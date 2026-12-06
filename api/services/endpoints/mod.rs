@@ -86,7 +86,7 @@ fn source_language(name: &str) -> Option<(&'static str, bool)> {
             "rs" => ("Rust", true),
             "ts" | "tsx" | "mts" | "cts" if !name.ends_with(".d.ts") => ("TypeScript", true),
             "py" => ("Python", true),
-            "js" | "jsx" | "mjs" | "cjs" => ("JavaScript", false),
+            "js" | "jsx" | "mjs" | "cjs" => ("JavaScript", true),
             "go" => ("Go", false),
             "rb" => ("Ruby", false),
             "php" => ("PHP", false),
@@ -217,7 +217,7 @@ fn scan(root: PathBuf, cache: &Mutex<Files>, listing: &[u8]) -> Result<Inventory
                 use scripts::Language::{Python, TypeScript};
                 match language {
                     "Rust" => axum::parse(name, source).map(Parsed::Rust),
-                    "TypeScript" => Ok(Parsed::Script(
+                    "TypeScript" | "JavaScript" => Ok(Parsed::Script(
                         TypeScript,
                         scripts::parse(name, source, TypeScript),
                     )),

@@ -1,4 +1,5 @@
 //! Static registration adapters for Express, Fastify, FastAPI and Flask.
+mod next;
 mod python;
 mod typescript;
 
@@ -291,6 +292,41 @@ fn contract(file: &str, source: &str, tokens: &[Token], language: Language) -> C
         if token.string {
             continue;
         }
+        if language == Language::TypeScript && matches!(token.text, "Response" | "NextResponse") {
+            let json = is(tokens, index + 1, ".") && is(tokens, index + 2, "json");
+            let open = index + if json { 3 } else { 1 };
+            if (json || (index > 0 && is(tokens, index - 1, "new")))
+                && is(tokens, open, "(")
+                && let Some(end) = closing(tokens, open)
+            {
+                let args = arguments(&tokens[open + 1..end]);
+                if let [body, options] = args.as_slice()
+                    && is(options, 0, "{")
+                    && is(options, options.len() - 1, "}")
+                    && let Some(status) = arguments(&options[1..options.len() - 1])
+                        .into_iter()
+                        .find_map(|property| match property {
+                            [key, colon, value] if key.text == "status" && colon.text == ":" => {
+                                value.text.parse::<u16>().ok()
+                            }
+                            _ => None,
+                        })
+                        .filter(|status| (100..600).contains(status))
+                {
+                    output.responses.push(Response {
+                        status,
+                        evidence: "explicit",
+                        body: (!body.is_empty() && !is(body, 0, "null"))
+                            .then(|| section(source, body).to_owned()),
+                        message: None,
+                        source: Location {
+                            file: file.into(),
+                            line: token.line,
+                        },
+                    });
+                }
+            }
+        }
         let status_call = language == Language::TypeScript
             && matches!(token.text, "status" | "code")
             && index > 0
@@ -382,7 +418,7 @@ fn imported_file<'a>(
         Language::TypeScript => {
             let path = normalized(&parent.join(module));
             candidates.push(path.clone());
-            for extension in ["ts", "tsx", "mts", "cts"] {
+            for extension in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
                 candidates.push(path.with_extension(extension));
                 candidates.push(path.join(format!("index.{extension}")));
             }
@@ -550,7 +586,15 @@ fn materialize(route: &Route, prefix: &str, evidence: &Contract) -> Vec<Endpoint
             let mut contract = evidence.clone();
             for segment in path.split('/') {
                 let parameter = segment
-                    .strip_prefix(':')
+                    .strip_prefix("[[...")
+                    .and_then(|part| part.strip_suffix("]]"))
+                    .or_else(|| {
+                        segment
+                            .strip_prefix('[')
+                            .and_then(|part| part.strip_suffix(']'))
+                            .map(|part| part.strip_prefix("...").unwrap_or(part))
+                    })
+                    .or_else(|| segment.strip_prefix(':'))
                     .or_else(|| {
                         segment
                             .strip_prefix('{')

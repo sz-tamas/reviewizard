@@ -125,12 +125,16 @@ Feature expansion remains tracked separately in [PLAN-REFACT.md](../PLAN-REFACT.
 
 `GET /api/projects/{id}/endpoints` refreshes a static inventory of a registered
 project's working tree. It parses tracked and non-ignored untracked Rust,
-TypeScript, and Python source files and reuses parsed files by content hash in an
+TypeScript, JavaScript, and Python source files and reuses parsed files by content hash in an
 in-memory cache. Files that disappear are removed from the index. Opening the viewer
 creates no review.
 
 The adapters recognize Axum, Express, Fastify, FastAPI, and Flask registrations
-with statically resolvable paths. Detached route declarations are reported
+with statically resolvable paths. Next.js App Router Route Handlers appear in
+the same inventory by URL and exported HTTP method, including catch-all BFF
+proxies and methods that share a handler. The index uses filesystem paths and
+does not evaluate Next.js configuration, rewrites, or upstream proxy routes.
+Detached route declarations are reported
 separately. The index reports detected supported and unsupported languages along
 with a status of `ready`, `no_endpoints`, `unsupported_language`, or
 `no_source_files`. A mixed project can return endpoints and list unsupported
