@@ -10,6 +10,7 @@ import { FileExplorer, orderedFiles } from "./components/FileExplorer";
 import { FindBar } from "./components/FindBar";
 import { LazyFile } from "./components/LazyFile";
 import { PaneRail } from "./components/PaneRail";
+import { reviewSourceLabel } from "./components/ReviewIdentity";
 import { ResetConfirmModal } from "./components/ResetConfirmModal";
 import { ReviewSummary } from "./components/ReviewSummary";
 import { TopBar } from "./components/TopBar";
@@ -235,6 +236,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
   // Synthetic cards for paths the diff didn't touch: opened here, or anchoring a comment — which
   // is also what restores them after a reload.
   const allFiles = useMemo(() => {
+    if (side === "uncommitted") return files;
     const inDiff = new Set(files.map((f) => f.newPath || f.oldPath));
     const extras = new Set<string>();
     for (const p of openedFiles) if (p && !inDiff.has(p)) extras.add(p);
@@ -249,7 +251,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
       hunks: [],
     }));
     return [...files, ...synthetic];
-  }, [files, openedFiles, comments]);
+  }, [files, openedFiles, comments, side]);
 
   // Off the real diff: the synthetic cards in `allFiles` have nothing to count.
   const diffStat = useMemo(() => totalStat(files), [files]);
@@ -399,7 +401,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
             )}
             {leftOpen && (
               <FileExplorer
-                scopeSummary={`${review.repoPath}\n${review.headRef} → ${review.baseRef}\nFrom: ${from === "all" ? "All (whole branch)" : `${from} (inclusive)`}\nSource: ${side === "head" ? "Committed" : side === "index" ? "Staged" : "Working tree"}`}
+                scopeSummary={side === "uncommitted" ? `${review.repoPath}\nHEAD → Working tree\nSource: Uncommitted` : `${review.repoPath}\n${review.headRef} → ${review.baseRef}\nFrom: ${from === "all" ? "All (whole branch)" : `${from} (inclusive)`}\nSource: ${reviewSourceLabel(side)}`}
                 files={allFiles}
                 comments={comments}
                 reviewed={reviewedFiles}
@@ -407,7 +409,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
                 onSelect={jumpToFile}
                 onToggleReviewed={toggleReviewed}
                 onToggleFolder={setReviewedPaths}
-                onAddFile={() => setShowAddFile(true)}
+                onAddFile={side === "uncommitted" ? undefined : () => setShowAddFile(true)}
                 onCollapse={toggleLeft}
                 searchRef={explorerSearchRef}
               />
@@ -438,7 +440,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
                 <EmptyState
                   icon={<IconFileDiff />}
                   title={review?.scopeMode === "codebase" ? "No files to review" : "No changes to review"}
-                  hint={review?.scopeMode === "codebase" ? "The selected codebase source contains no files." : "Nothing differs in this saved comparison. Create another review on Projects to choose a different base, starting commit or source side."}
+                  hint={review?.scopeMode === "codebase" ? "The selected codebase source contains no files." : side === "uncommitted" ? "The working tree matches HEAD and has no non-ignored untracked files." : "Nothing differs in this saved comparison. Create another review on Projects to choose a different base, starting commit or source side."}
                 />
               )}
               <CommentIdsContext.Provider value={commentIds}>
@@ -538,7 +540,7 @@ export default function App({ initialSelection }: { initialSelection?: InitialRe
         </div>
       )}
 
-      {showAddFile && review && (
+      {showAddFile && review && side !== "uncommitted" && (
         <AddFileModal
           repo={repo}
           headRef={review.headRef}

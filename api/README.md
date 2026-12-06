@@ -39,8 +39,11 @@ Project statistics count persisted reviews and comment resolution per exact path
 GET `/api/projects/{id}/reviews` lists the project's saved and legacy reviews.
 POST to the same URL saves a new independent assignment with
 `{"mode":"changes","head":"feature","base":"main","from":"all","side":"head"}`. `from` may be a
-commit/ref (normalized to a commit SHA, inclusive); side is `head`, `index` or
-`worktree`. An empty base selects the default branch, which is resolved and stored.
+commit/ref (normalized to a commit SHA, inclusive); side is `head`, `index`,
+`worktree` or `uncommitted`. An empty base selects the default branch, which is resolved and stored.
+`uncommitted` compares the checked-out branch tip with the working tree and
+includes non-ignored untracked files. The saved base and starting commit apply
+again when the reviewer switches back to a branch comparison.
 The optional `mode` defaults to `changes`, including for existing reviews.
 Use `{"mode":"codebase","head":"main","side":"head"}` to review the entire
 codebase, including unchanged files. Codebase mode requires an empty/omitted base
@@ -48,7 +51,8 @@ and `from: "all"` (or omitted); it needs no default branch or merge target.
 The setup UI uses `head: "HEAD"` and `side: "worktree"` automatically for
 Codebase mode, without branch discovery or branch/source controls. These folder
 reviews also work with detached HEAD and repositories with no commits. The API also supports
-explicit codebase source scopes for existing assignments. All three source sides are supported. Working tree includes non-ignored untracked
+explicit codebase source scopes for existing assignments using `head`, `index`
+or `worktree`. Working tree includes non-ignored untracked
 files; committed and index sources include their tracked files. Ignored untracked
 files and submodule contents are outside the repository inventory.
 GET `/api/reviews/{id}/diff` derives exactly the saved scope. Codebase files are
@@ -60,7 +64,7 @@ without scope fallback. Comments and reviewed-file writes for configured reviews
 must use the recorded source side. Legacy APIs keep their existing resume behavior
 and never reuse a configured review's ID.
 
-POST `/api/reviews/{id}/source` accepts `{"side":"head"}`, `index`, or `worktree`.
+POST `/api/reviews/{id}/source` accepts `{"side":"head"}`, `index`, `worktree`, or `uncommitted`.
 It validates and saves the chosen source before notifying viewers. Existing finding
 anchors retain their source; reviewed-file progress uses marks for the selected source.
 
@@ -116,3 +120,23 @@ disposable repositories/data directories. It needs Python 3 and currently runs o
 
 See [running and data recovery](../docs/RUNNING.md) for commands and backup behavior.
 Feature expansion remains tracked separately in [PLAN-REFACT.md](../PLAN-REFACT.md).
+
+### HTTP Endpoint Viewer
+
+`GET /api/projects/{id}/endpoints` refreshes a static inventory of a registered
+project's working tree. It parses tracked and non-ignored untracked Rust,
+TypeScript, and Python source files and reuses parsed files by content hash in an
+in-memory cache. Files that disappear are removed from the index. Opening the viewer
+creates no review.
+
+The adapters recognize Axum, Express, Fastify, FastAPI, and Flask registrations
+with statically resolvable paths. Detached route declarations are reported
+separately. The index reports detected supported and unsupported languages along
+with a status of `ready`, `no_endpoints`, `unsupported_language`, or
+`no_source_files`. A mixed project can return endpoints and list unsupported
+languages together.
+
+Contract evidence comes from source and supported framework conventions. Computed
+paths, framework adapters outside this list, and runtime registration can leave
+results unresolved. The index makes no HTTP requests to the application being
+analyzed.

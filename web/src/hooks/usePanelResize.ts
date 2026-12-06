@@ -17,25 +17,33 @@ function columns(left: number, right: number): string {
 
 // A drag writes grid-template-columns straight to the DOM (a per-mousemove setState would re-render every mounted
 // diff) and commits the width on release. A collapsed pane keeps its stored width, so reopening restores it.
-export function usePanelResize() {
-  const [leftW, setLeftW] = useState(() => getNumber(LS.leftWidth, 260));
-  const [rightW, setRightW] = useState(() => getNumber(LS.rightWidth, 380));
-  const [leftOpen, setLeftOpen] = useState(() => getBool(LS.leftOpen, true));
-  const [rightOpen, setRightOpen] = useState(() => getBool(LS.rightOpen, true));
+const endpointKeys = {
+  leftWidth: "reviewizard.endpoints.leftWidth",
+  rightWidth: "reviewizard.endpoints.rightWidth",
+  leftOpen: "reviewizard.endpoints.leftOpen",
+  rightOpen: "reviewizard.endpoints.rightOpen",
+};
+
+export function usePanelResize(view: "review" | "endpoints" = "review") {
+  const keys = view === "endpoints" ? endpointKeys : LS;
+  const [leftW, setLeftW] = useState(() => getNumber(keys.leftWidth, 260));
+  const [rightW, setRightW] = useState(() => getNumber(keys.rightWidth, 380));
+  const [leftOpen, setLeftOpen] = useState(() => getBool(keys.leftOpen, true));
+  const [rightOpen, setRightOpen] = useState(() => getBool(keys.rightOpen, true));
   const mainRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setNumber(LS.leftWidth, leftW);
-  }, [leftW]);
+    setNumber(keys.leftWidth, leftW);
+  }, [keys, leftW]);
   useEffect(() => {
-    setNumber(LS.rightWidth, rightW);
-  }, [rightW]);
+    setNumber(keys.rightWidth, rightW);
+  }, [keys, rightW]);
   useEffect(() => {
-    setBool(LS.leftOpen, leftOpen);
-  }, [leftOpen]);
+    setBool(keys.leftOpen, leftOpen);
+  }, [keys, leftOpen]);
   useEffect(() => {
-    setBool(LS.rightOpen, rightOpen);
-  }, [rightOpen]);
+    setBool(keys.rightOpen, rightOpen);
+  }, [keys, rightOpen]);
 
   const gridTemplateColumns = columns(leftOpen ? leftW : RAIL_WIDTH, rightOpen ? rightW : RAIL_WIDTH);
 

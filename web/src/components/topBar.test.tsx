@@ -82,6 +82,7 @@ test("completed reviews can be reopened and the header logo returns home", () =>
   expect(screen.getByText("Completed")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Reopen Review" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "reviewizard home" }).getAttribute("href")).toBe("/");
+  expect(screen.getByRole("link", { name: "Back to projects" }).getAttribute("href")).toBe("/");
   expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
 });
 
@@ -103,8 +104,8 @@ test("source dropdown shows the saved source, matches the actions and switches s
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Working tree" }));
   expect(screen.queryByRole("menu")).toBeNull();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Committed" }));
-  expect(calls).toEqual(["worktree", "head"]);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Uncommitted" }));
+  expect(calls).toEqual(["worktree", "uncommitted"]);
 });
 
 test("source dropdown is disabled while review content is loading", () => {

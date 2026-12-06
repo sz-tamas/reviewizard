@@ -33,7 +33,7 @@ fn schema_foreign_keys_side_roundtrips_and_json_arrays() {
     assert_eq!(json["comments"], serde_json::json!([]));
     assert_eq!(json["reviewedFiles"], serde_json::json!([]));
     assert!(json.get("annotationError").is_none());
-    for side in [Side::Head, Side::Index, Side::Worktree] {
+    for side in [Side::Head, Side::Index, Side::Worktree, Side::Uncommitted] {
         let c = comment(&s, r.id, side);
         assert_eq!(c.side, side);
         assert!(c.replies.is_empty());
@@ -41,7 +41,7 @@ fn schema_foreign_keys_side_roundtrips_and_json_arrays() {
             .unwrap();
         assert_eq!(s.list_reviewed_files_full(r.id).unwrap()[0].side, side);
     }
-    assert_eq!(Side::from_flags(true, true), Side::Index);
+    assert_eq!(Side::from_flags(true, true, false), Side::Index);
     assert_eq!(Side::default(), Side::Head);
     assert_eq!(Side::parse(""), Some(Side::Head));
     for invalid in ["staged", "HEAD", "worktree "] {

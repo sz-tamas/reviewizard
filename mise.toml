@@ -7,6 +7,10 @@ process-compose = "1.116.0"
 
 [env]
 RUSTUP_TOOLCHAIN = "1.94.1"
+# Choose distinct ports for the API, UI, and Process Compose (dev only).
+REVIEWIZARD_BACKEND_PORT = "7123"
+REVIEWIZARD_FRONTEND_PORT = "7122"
+REVIEWIZARD_PROCESS_COMPOSE_PORT = "7124"
 
 [tasks.install]
 description = "Install pinned tools, Rust components and locked application dependencies"
@@ -48,26 +52,29 @@ run = "node scripts/start.mjs"
 hide = true
 description = "Run Rust backend for local development"
 dir = "{{config_root}}"
-run = 'cargo run --locked -- --root "${REVIEWIZARD_ROOT:-.}" --port "${REVIEWIZARD_BACKEND_PORT:-7777}"'
+run = 'cargo run --locked -- --root "${REVIEWIZARD_ROOT:-.}" --port "${REVIEWIZARD_BACKEND_PORT:?Set REVIEWIZARD_BACKEND_PORT in mise.toml}"'
 
 [tasks.dev]
 description = "Start with live reload and open the app in the default browser"
 depends = ["deps"]
 dir = "{{config_root}}"
 raw = true
-run = "process-compose -f process-compose.yaml -f process-compose.dev.yaml up"
+run = [
+  "node scripts/start.mjs --check-dev-ports",
+  'process-compose --address 127.0.0.1 --port "$REVIEWIZARD_PROCESS_COMPOSE_PORT" -f process-compose.yaml -f process-compose.dev.yaml up',
+]
 
 [tasks."dev:backend:watch"]
 hide = true
 description = "Rebuild and restart the Rust backend on changes with bacon"
 dir = "{{config_root}}"
-run = 'bacon --headless run -- --root "${REVIEWIZARD_ROOT:-.}" --port "${REVIEWIZARD_BACKEND_PORT:-7777}"'
+run = 'bacon --headless run -- --root "${REVIEWIZARD_ROOT:-.}" --port "${REVIEWIZARD_BACKEND_PORT:?Set REVIEWIZARD_BACKEND_PORT in mise.toml}"'
 
 [tasks."dev:frontend"]
 hide = true
 description = "Run Vite frontend and open it in the default browser"
 dir = "{{config_root}}/web"
-run = 'pnpm run dev --host 127.0.0.1 --port "${REVIEWIZARD_FRONTEND_PORT:-5173}" --strictPort --open'
+run = 'pnpm run dev --host 127.0.0.1 --port "${REVIEWIZARD_FRONTEND_PORT:?Set REVIEWIZARD_FRONTEND_PORT in mise.toml}" --strictPort --open'
 
 [tasks.serve]
 hide = true

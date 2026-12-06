@@ -1,5 +1,5 @@
 use super::*;
-const COLS: &str = "id,review_id,file_path,start_line,end_line,snippet,type,body,created_at,updated_at,resolved,author,commit_sha,worktree,indexed";
+const COLS: &str = "id,review_id,file_path,start_line,end_line,snippet,type,body,created_at,updated_at,resolved,author,commit_sha,worktree,indexed,uncommitted";
 fn scan(r: &rusqlite::Row<'_>) -> rusqlite::Result<Comment> {
     Ok(Comment {
         id: r.get(0)?,
@@ -15,7 +15,7 @@ fn scan(r: &rusqlite::Row<'_>) -> rusqlite::Result<Comment> {
         resolved: r.get(10)?,
         author: r.get(11)?,
         commit_sha: r.get(12)?,
-        side: Side::from_flags(r.get(13)?, r.get(14)?),
+        side: Side::from_flags(r.get(13)?, r.get(14)?, r.get(15)?),
         ..Default::default()
     })
 }
@@ -42,8 +42,8 @@ pub(super) fn review_id(c: &Connection, id: i64) -> rusqlite::Result<i64> {
 }
 impl Store {
     pub fn add_comment(&self, comment: Comment) -> Result<Comment> {
-        self.with(|c| { let ts=now(); let (worktree,indexed)=comment.side.flags();
-            c.execute("INSERT INTO comments (review_id,file_path,start_line,end_line,snippet,type,body,author,commit_sha,worktree,indexed,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",params![comment.review_id,comment.file_path,comment.start_line,comment.end_line,comment.snippet,comment.comment_type,comment.body,comment.author,comment.commit_sha,worktree,indexed,ts,ts])?;
+        self.with(|c| { let ts=now(); let (worktree,indexed,uncommitted)=comment.side.flags();
+            c.execute("INSERT INTO comments (review_id,file_path,start_line,end_line,snippet,type,body,author,commit_sha,worktree,indexed,uncommitted,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![comment.review_id,comment.file_path,comment.start_line,comment.end_line,comment.snippet,comment.comment_type,comment.body,comment.author,comment.commit_sha,worktree,indexed,uncommitted,ts,ts])?;
             get(c,c.last_insert_rowid())
         })
     }

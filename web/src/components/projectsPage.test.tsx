@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../app/queryClient";
 import { api } from "../api/api";
@@ -11,6 +11,7 @@ vi.mock("../api/api", async (original) => {
 });
 const project = { id: 7, name: "frontend", path: "/home/me/frontend", reviewCount: 12, openFindings: 3, resolvedFindings: 9, lastActivity: "2026-11-08T12:00:00Z" };
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(api.projects).mockResolvedValue([project]);
   vi.mocked(api.branches).mockResolvedValue({ branches: [
@@ -52,6 +53,14 @@ test("cards show persisted counts and carry the selected project and branch to R
   mount();
   await screen.findByText(project.path);
   expect(screen.getByText("12 reviews")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Actions for frontend" })).toBeNull();
+  const endpoints = screen.getByRole("link", { name: "HTTP Endpoint Viewer" });
+  expect(endpoints.textContent?.trim()).toBe("HTTP Endpoint Viewer");
+  expect(endpoints.getAttribute("href")).toBe("/endpoints?project=7");
+  const grid = screen.getByLabelText("Saved reviews for frontend");
+  expect(grid.lastElementChild).toBe(within(grid).getByRole("button", { name: "Add review" }));
+  const toggle = screen.getByRole("button", { name: "Review details for frontend" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect((await screen.findByRole("link", { name: "Open Review", exact: true })).getAttribute("href")).toBe("/reviews?review=17");
   const link = screen.getByRole("link", { name: "Open Review", exact: true });
   expect(link.className).toBe("project-review-link");
@@ -65,6 +74,16 @@ test("cards show persisted counts and carry the selected project and branch to R
   expect(details.textContent).not.toContain("In progress");
   expect(await within(card).findByText("Files reviewed")).toBeTruthy();
   expect(within(card).getByText("0 / 0 (0%)")).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("region", { name: "Review 17" })).toBeNull();
+  const actions = screen.getByRole("group", { name: "Actions for frontend" });
+  const endpointIcon = within(actions).getByRole("link", { name: "HTTP Endpoint Viewer" });
+  expect(endpointIcon.getAttribute("href")).toBe("/endpoints?project=7");
+  expect(endpointIcon.textContent?.trim()).toBe("");
+  expect(within(actions).getByRole("button", { name: "Add review" }).textContent?.trim()).toBe("");
+  const reviewIcon = within(actions).getByRole("link", { name: "Open review #17: feature/auth" });
+  expect(reviewIcon.getAttribute("href")).toBe("/reviews?review=17");
+  expect(reviewIcon.getAttribute("title")).toBe("Open review #17: feature/auth");
   const header = screen.getByRole("heading", { name: "Projects", exact: true }).closest("section")!;
   expect(within(header).getByRole("button", { name: "Add Project" })).toBeTruthy();
   expect(screen.queryByLabelText("Search projects")).toBeNull();
@@ -205,4 +224,18 @@ test("review removal uses a compact confirmation and cancel keeps the review", a
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(api.removeReview).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "Open Review" })).toBeTruthy();
+});
+
+test("collapsed project cards stay collapsed after remounting and can be reopened", async () => {
+  const name = "Review details for frontend";
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name, expanded: true }));
+  cleanup();
+
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name, expanded: false }));
+  cleanup();
+
+  mount();
+  expect(await screen.findByRole("button", { name, expanded: true })).toBeTruthy();
 });

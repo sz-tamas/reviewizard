@@ -101,8 +101,9 @@ fn start(value: i64) -> Result<(), ServiceError> {
     }
 }
 fn side(value: &str) -> Result<Side, ServiceError> {
-    Side::parse(value)
-        .ok_or_else(|| ServiceError::bad("invalid side: want \"head\", \"worktree\" or \"index\""))
+    Side::parse(value).ok_or_else(|| {
+        ServiceError::bad("invalid side: want \"head\", \"worktree\", \"index\" or \"uncommitted\"")
+    })
 }
 impl Mutations<'_> {
     pub async fn change_review_side(&self, id: i64, side: Side) -> Result<(), ServiceError> {

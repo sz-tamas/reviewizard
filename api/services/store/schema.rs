@@ -51,6 +51,16 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         ),
         ("comments", "indexed", "indexed INTEGER NOT NULL DEFAULT 0"),
         (
+            "comments",
+            "uncommitted",
+            "uncommitted INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "reviewed_files",
+            "uncommitted",
+            "uncommitted INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
             "reviewed_files",
             "content_hash",
             "content_hash TEXT NOT NULL DEFAULT ''",

@@ -1355,6 +1355,10 @@ async fn project_list_reads_root_metadata_without_changing_the_repository() {
 async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_reviews() {
     use serde_json::json;
     let f = Fixture::new();
+    std::fs::write(f.0.join("staged-only.txt"), "staged only\n").unwrap();
+    f.git(&["add", "staged-only.txt"]);
+    std::fs::write(f.0.join(".git/info/exclude"), "ignored.txt\n").unwrap();
+    std::fs::write(f.0.join("ignored.txt"), "ignored\n").unwrap();
     let app = f.app();
     let (code, project) = send_json(&app, "POST", "/api/projects", json!({"path": f.0})).await;
     assert_eq!(code, StatusCode::OK, "{project}");
@@ -1366,6 +1370,7 @@ async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_revie
         ("head", "feature", "feature.txt"),
         ("index", "staged", "a.txt"),
         ("worktree", "working", "a.txt"),
+        ("uncommitted", "working", "a.txt"),
     ] {
         let (code, r) = send_json(
             &app,
@@ -1391,6 +1396,34 @@ async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_revie
         if side == "index" {
             assert!(!diff.to_string().contains("working"));
         }
+        if side == "uncommitted" {
+            let paths: Vec<_> = diff["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|file| file["newPath"].as_str().unwrap())
+                .collect();
+            assert_eq!(paths, ["a.txt", "staged-only.txt", "untracked.txt"]);
+            let (code, content) = send_json(
+                &app,
+                "GET",
+                &format!("/api/file?repo=@project/{pid}&ref=feature/test&path=untracked.txt&side=uncommitted"),
+                json!(null),
+            ).await;
+            assert_eq!(code, StatusCode::OK, "{content}");
+            assert_eq!(content["content"], "new\n");
+            let (code, _) = send_json(
+                &app,
+                "POST",
+                &format!("/api/reviews/{id}/reviewed"),
+                json!({"filePaths":["a.txt"], "reviewed":true, "side":side}),
+            )
+            .await;
+            assert_eq!(code, StatusCode::NO_CONTENT);
+            let (_, reloaded) =
+                send_json(&app, "GET", &format!("/api/reviews/{id}"), json!(null)).await;
+            assert_eq!(reloaded["reviewedFiles"], json!(["a.txt"]));
+        }
         let (code, comment) = send_json(
             &app,
             "POST",
@@ -1399,6 +1432,7 @@ async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_revie
         )
         .await;
         assert_eq!(code, StatusCode::OK, "{comment}");
+        assert_eq!(comment["side"], side);
         assert!(comment["snippet"].as_str().unwrap().contains(expected));
     }
     let (code, _) = send_json(
@@ -1419,7 +1453,7 @@ async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_revie
         assert_eq!(code, StatusCode::BAD_REQUEST, "{error}");
     }
     let (_, list) = send_json(&app, "GET", &endpoint, json!(null)).await;
-    assert_eq!(list.as_array().unwrap().len(), 3);
+    assert_eq!(list.as_array().unwrap().len(), 4);
     let (code, legacy) = send_json(
         &app,
         "POST",
@@ -1430,6 +1464,28 @@ async fn saved_review_scopes_preserve_source_sides_and_do_not_reuse_legacy_revie
     assert_eq!(code, StatusCode::OK);
     assert!(!ids.contains(&legacy["id"].as_i64().unwrap()));
     let id = ids[0];
+    let (code, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/reviews/{id}/source"),
+        json!({"side": "uncommitted"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let (_, local_diff) =
+        send_json(&app, "GET", &format!("/api/reviews/{id}/diff"), json!(null)).await;
+    assert!(!local_diff.to_string().contains("feature.txt"));
+    let (code, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/reviews/{id}/source"),
+        json!({"side": "head"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let (_, committed_diff) =
+        send_json(&app, "GET", &format!("/api/reviews/{id}/diff"), json!(null)).await;
+    assert!(committed_diff.to_string().contains("feature.txt"));
     let (code, _) = send_json(
         &app,
         "POST",
@@ -1798,4 +1854,274 @@ async fn resolution_handoff_reply_then_resolve_retains_thread_and_review_status(
     )
     .await;
     assert_eq!(code, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn endpoint_inventory_indexes_registered_project_and_refreshes_live_source() {
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let src = fixture.0.join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::write(
+        src.join("main.rs"),
+        r#"
+        use axum::{Router, routing::get};
+        mod account;
+        const PREFIX: &str = "/api";
+        #[tokio::main]
+        async fn main() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mounted = Router::new().nest(PREFIX, account::router());
+            axum::serve(listener, mounted).await.unwrap();
+        }
+        fn unused() -> Router { Router::new().route("/draft", get(account::get_account)) }
+    "#,
+    )
+    .unwrap();
+    let routes = r#"
+        use axum::{Router, Json, extract::{Path, Query, Request}, http::StatusCode, middleware::{self, Next},
+            response::{IntoResponse, Response}, routing::{get as read, on, MethodFilter}};
+        use serde::{Serialize, Deserialize};
+        use serde_json::json;
+        pub fn router() -> Router {
+            Router::new().route("/account/{id}", read(get_account).post(save))
+                .route_layer(middleware::from_fn(require_identity))
+                .route("/health", on(MethodFilter::OPTIONS | MethodFilter::PATCH, || async { StatusCode::NO_CONTENT }))
+        }
+        #[derive(Deserialize)]
+        pub struct Input { name: String, active: Option<bool> }
+        #[derive(Deserialize)]
+        pub struct Filters { include: Option<String> }
+        #[derive(Serialize)]
+        pub struct Account { name: String }
+        pub async fn get_account(Path(id): Path<u64>, Query(_filters): Query<Filters>) -> Result<Json<Account>, ApiError> {
+            if id == 0 { return Err(ApiError); }
+            Ok(Json(Account { name: id.to_string() }))
+        }
+        pub struct ApiError;
+        impl IntoResponse for ApiError {
+            fn into_response(self) -> Response {
+                (StatusCode::NOT_FOUND, Json(json!({"error":"Account missing"}))).into_response()
+            }
+        }
+        async fn save(Json(data): Json<Input>) -> impl IntoResponse {
+            if data.name.is_empty() {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error":"Name is required"})));
+            }
+            (StatusCode::CREATED, Json(json!({"name":data.name})))
+        }
+        async fn require_identity(request: Request, next: Next) -> Response {
+            if !request.headers().contains_key("authorization") {
+                return (StatusCode::UNAUTHORIZED, Json(json!({"error":"Sign in"}))).into_response();
+            }
+            next.run(request).await
+        }
+    "#;
+    std::fs::write(src.join("account.rs"), routes).unwrap();
+    fixture.git(&["add", "src"]);
+    fixture.git(&["commit", "-m", "Add server fixture"]);
+    let app = fixture.app();
+    let (code, project) =
+        send_json(&app, "POST", "/api/projects", json!({"path": fixture.0})).await;
+    assert_eq!(code, StatusCode::OK);
+    let inventory = format!("/api/projects/{}/endpoints", project["id"]);
+    let (code, result) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(code, StatusCode::OK);
+    let registered = result["registered"].as_array().unwrap();
+    assert_eq!(registered.len(), 5, "{result}");
+    let get = registered
+        .iter()
+        .find(|route| route["method"] == "GET")
+        .unwrap();
+    assert_eq!(get["path"], "/api/account/{id}");
+    assert_eq!(get["protection"], "authenticated");
+    assert_eq!(get["source"]["file"], "src/account.rs");
+    assert!(get["request"].to_string().contains("include"));
+    assert!(get["responses"].to_string().contains("Sign in"));
+    assert!(get["responses"].to_string().contains("name: String"));
+    assert!(get["responses"].to_string().contains("Account missing"));
+    let options = registered
+        .iter()
+        .find(|route| route["method"] == "OPTIONS")
+        .unwrap();
+    assert_eq!(options["path"], "/api/health");
+    assert!(options["code"].to_string().contains("NO_CONTENT"));
+    let post = registered
+        .iter()
+        .find(|route| route["method"] == "POST")
+        .unwrap();
+    assert!(post["validation"].to_string().contains("is_empty"));
+    assert!(post["responses"].to_string().contains("Name is required"));
+    assert_eq!(result["unregistered"][0]["path"], "/draft");
+    std::fs::write(
+        src.join("account.rs"),
+        routes.replace("/account/{id}", "/people/{id}"),
+    )
+    .unwrap();
+    let (_, updated) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert!(
+        updated["registered"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|route| route["path"] == "/api/people/{id}")
+    );
+    assert!(!updated["registered"].to_string().contains("/api/account/"));
+    std::fs::remove_file(src.join("account.rs")).unwrap();
+    let (_, deleted) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(deleted["registered"], json!([]));
+    assert_eq!(deleted["files"], 1);
+}
+
+#[tokio::test]
+async fn endpoint_index_distinguishes_supported_empty_unsupported_and_mixed_projects() {
+    use serde_json::json;
+    let fixture = Fixture::new();
+    let app = fixture.app();
+    let (code, project) =
+        send_json(&app, "POST", "/api/projects", json!({"path": fixture.0})).await;
+    assert_eq!(code, StatusCode::OK);
+    let inventory = format!("/api/projects/{}/endpoints", project["id"]);
+    let (_, empty) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(empty["status"], "no_source_files");
+    std::fs::write(fixture.0.join("main.go"), "package main\n").unwrap();
+    let (_, unsupported) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(unsupported["status"], "unsupported_language");
+    assert_eq!(unsupported["unsupported_languages"], json!(["Go"]));
+    std::fs::write(fixture.0.join("utils.ts"), "export const value = 42;\n").unwrap();
+    let (_, no_endpoints) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(no_endpoints["status"], "no_endpoints");
+    assert_eq!(no_endpoints["languages"], json!(["TypeScript"]));
+
+    for (file, source) in [
+        (
+            "server.ts",
+            r#"
+            import fastify from "fastify";
+            import { accountPlugin as accounts } from "./accounts.js";
+            const app = fastify();
+            app.addHook("preHandler", async (request, reply) => {
+                if (request.routeOptions.url === "/health" || request.url.startsWith("/public/"))
+                    return;
+                if (!request.headers.authorization)
+                    return reply.code(401).send({ error: "Sign in" });
+            });
+            app.get("/health", async () => ({ ok: true }));
+            app.get("/public/status", async () => ({ ok: true }));
+            app.register(accounts, { prefix: "/api" });
+            app.listen({ port: 3000 });
+        "#,
+        ),
+        (
+            "accounts.ts",
+            r#"
+            const router = createRouter();
+            router.get("/accounts/:id", (req, res) => res.status(202).json({ id: req.params.id }));
+            export const accountPlugin = router.plugin;
+            const orphan = createRouter();
+            orphan.patch("/draft", (_req, res) => res.status(204).send());
+        "#,
+        ),
+        (
+            "express.ts",
+            r#"
+            import express from "express";
+            const app = express();
+            const router = express.Router();
+            router.post("/accounts", (_req, res) => res.status(201).json({ ok: true }));
+            app.use("/express", router);
+        "#,
+        ),
+        (
+            "app.py",
+            r#"
+from fastapi import FastAPI
+from accounts import api as accounts
+app = FastAPI()
+app.include_router(accounts, prefix="/v1")
+        "#,
+        ),
+        (
+            "accounts.py",
+            r#"
+from fastapi import APIRouter, HTTPException
+api = APIRouter(prefix="/accounts")
+@api.get("/{account_id}")
+async def read_account(account_id: int):
+    if account_id == 0:
+        raise HTTPException(status_code=404, detail="Missing")
+    return {"id": account_id}
+        "#,
+        ),
+        (
+            "web.py",
+            r#"
+from flask import Blueprint, Flask
+app = Flask(__name__)
+bp = Blueprint("accounts", __name__, url_prefix="/flask")
+@bp.route("/accounts", methods=["PUT", "DELETE"])
+def change_account():
+    return {"ok": True}, 202
+app.register_blueprint(bp)
+        "#,
+        ),
+    ] {
+        std::fs::write(fixture.0.join(file), source).unwrap();
+    }
+    let (code, mixed) = send_json(&app, "GET", &inventory, json!(null)).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(mixed["status"], "ready");
+    assert_eq!(mixed["languages"], json!(["Python", "TypeScript"]));
+    assert_eq!(mixed["unsupported_languages"], json!(["Go"]));
+    let registered = mixed["registered"].as_array().unwrap();
+    for (path, method) in [
+        ("/api/accounts/:id", "GET"),
+        ("/express/accounts", "POST"),
+        ("/v1/accounts/{account_id}", "GET"),
+        ("/flask/accounts", "PUT"),
+        ("/flask/accounts", "DELETE"),
+    ] {
+        assert!(
+            registered
+                .iter()
+                .any(|route| route["path"] == path && route["method"] == method),
+            "{mixed}"
+        );
+    }
+    assert_eq!(mixed["unregistered"][0]["path"], "/draft");
+    for (path, protection) in [
+        ("/health", "public"),
+        ("/public/status", "public"),
+        ("/api/accounts/:id", "authenticated"),
+    ] {
+        let route = registered
+            .iter()
+            .find(|route| route["path"] == path)
+            .unwrap();
+        assert_eq!(route["protection"], protection, "{route}");
+        assert_eq!(
+            route["responses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|response| response["status"] == 401),
+            protection == "authenticated"
+        );
+    }
+    let python = registered
+        .iter()
+        .find(|item| item["path"] == "/v1/accounts/{account_id}")
+        .unwrap();
+    assert!(
+        python["code"]
+            .as_str()
+            .unwrap()
+            .contains("async def read_account")
+            || python["code"]
+                .as_str()
+                .unwrap()
+                .contains("def read_account")
+    );
+    assert_eq!(python["responses"][0]["status"], 404);
 }

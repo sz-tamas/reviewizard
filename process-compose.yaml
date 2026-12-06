@@ -7,7 +7,7 @@ processes:
     readiness_probe:
       http_get:
         host: 127.0.0.1
-        port: ${REVIEWIZARD_BACKEND_PORT:-7777}
+        port: ${REVIEWIZARD_BACKEND_PORT}
         path: /healthz
       initial_delay_seconds: 2
       period_seconds: 1
@@ -18,11 +18,11 @@ processes:
     working_dir: .
     command: mise run dev:frontend
     environment:
-      - "REVIEWIZARD_API_URL=http://127.0.0.1:${REVIEWIZARD_BACKEND_PORT:-7777}"
+      - "REVIEWIZARD_API_URL=http://127.0.0.1:${REVIEWIZARD_BACKEND_PORT}"
     readiness_probe:
       http_get:
         host: 127.0.0.1
-        port: ${REVIEWIZARD_FRONTEND_PORT:-5173}
+        port: ${REVIEWIZARD_FRONTEND_PORT}
         path: /
       initial_delay_seconds: 2
       period_seconds: 1

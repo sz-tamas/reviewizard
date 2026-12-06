@@ -1,3 +1,4 @@
+import type { EndpointInventory } from "./endpointTypes";
 import type {
   Branch,
   Commit,
@@ -53,6 +54,7 @@ function sideParams(repo: string, path: string, ref: string, side: Side): string
 }
 
 export const api = {
+  projectEndpoints: (id: number, signal?: AbortSignal) => req<EndpointInventory>(`/api/projects/${id}/endpoints`, { signal, cache: "no-store" }),
   projects: (signal?: AbortSignal) => req<Project[]>("/api/projects", { signal }),
   projectReviews: (id: number, signal?: AbortSignal) => req<Review[]>(`/api/projects/${id}/reviews`, { signal }),
   saveProjectReview: (id: number, scope: { mode?: "changes" | "codebase"; head: string; base: string; from: string; side: Side }) => req<Review>(`/api/projects/${id}/reviews`, { method: "POST", body: JSON.stringify(scope) }),

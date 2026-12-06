@@ -15,7 +15,7 @@ impl Store {
     pub fn save_scoped_review(&self, scope: SavedScope<'_>) -> Result<Review> {
         self.with(|db| {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let side = match scope.side { Side::Head => "head", Side::Index => "index", Side::Worktree => "worktree" };
+            let side = scope.side.as_str();
             tx.execute("INSERT INTO reviews(repo_path,head_ref,base_ref,head_sha,project_id,scope_from,scope_side,scope_configured,scope_mode,created_at,updated_at)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,1,?8,?9,?9)", params![scope.path,scope.head,scope.base,scope.sha,scope.project_id,scope.from,side,scope.mode,now()])?;
             let id = tx.last_insert_rowid();
@@ -41,11 +41,7 @@ impl Store {
     }
 
     pub fn set_review_side(&self, id: i64, side: Side) -> Result<()> {
-        let side = match side {
-            Side::Head => "head",
-            Side::Index => "index",
-            Side::Worktree => "worktree",
-        };
+        let side = side.as_str();
         self.with(|db| {
             if db.execute(
                 "UPDATE reviews SET scope_side=?2,scope_configured=1,updated_at=?3 WHERE id=?1",

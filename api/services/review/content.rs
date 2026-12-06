@@ -15,7 +15,7 @@ pub async fn read_side(
     match side {
         Side::Head => repo.object(&format!("{head}:{path}")).await,
         Side::Index => repo.object(&format!(":{path}")).await,
-        Side::Worktree => repo.worktree_file(path).await,
+        Side::Worktree | Side::Uncommitted => repo.worktree_file(path).await,
     }
 }
 pub fn side_label(side: Side, head: &str) -> &str {
@@ -23,6 +23,7 @@ pub fn side_label(side: Side, head: &str) -> &str {
         Side::Head => head,
         Side::Index => "the git index",
         Side::Worktree => "the working tree",
+        Side::Uncommitted => "the working tree compared with HEAD",
     }
 }
 pub(super) struct ContentCache<'a> {
@@ -48,7 +49,7 @@ impl<'a> ContentCache<'a> {
         }
     }
     pub async fn warm(&mut self, paths: &[String], side: Side) {
-        if side == Side::Worktree || paths.is_empty() {
+        if side.is_worktree() || paths.is_empty() {
             return;
         }
         let specs: Vec<_> = paths.iter().map(|p| self.spec(p, side)).collect();

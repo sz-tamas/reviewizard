@@ -4,18 +4,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const backendPort = port("REVIEWIZARD_BACKEND_PORT", 7777);
-const frontendPort = port("REVIEWIZARD_FRONTEND_PORT", 5173);
-const apiURL = `http://127.0.0.1:${backendPort}`;
-const uiURL = `http://127.0.0.1:${frontendPort}`;
 const children = [];
 const shutdown = new AbortController();
 let stopping = false;
 
-function port(name, fallback) {
-  const value = process.env[name] || String(fallback);
+function port(name) {
+  const value = process.env[name] ?? "";
   if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
-    throw new Error(`${name} must be a port between 1 and 65535`);
+    throw new Error(`Set ${name} in mise.toml to a port between 1 and 65535.`);
   }
   return Number(value);
 }
@@ -104,11 +100,23 @@ process.once("SIGINT", () => { void stop(0); });
 process.once("SIGTERM", () => { void stop(0); });
 process.once("SIGHUP", () => { void stop(0); });
 
-try {
+async function start() {
+  const backendPort = port("REVIEWIZARD_BACKEND_PORT");
+  const frontendPort = port("REVIEWIZARD_FRONTEND_PORT");
+  if (backendPort === frontendPort) throw new Error("API and UI must use different ports.");
+  if (process.argv.includes("--check-dev-ports")) {
+    const composePort = port("REVIEWIZARD_PROCESS_COMPOSE_PORT");
+    if (composePort === backendPort || composePort === frontendPort) {
+      throw new Error("Process Compose must use a different port from the API and UI.");
+    }
+    return;
+  }
+
+  const apiURL = `http://127.0.0.1:${backendPort}`;
+  const uiURL = `http://127.0.0.1:${frontendPort}`;
   await available(backendPort);
   await available(frontendPort);
   shutdown.signal.throwIfAborted();
-  if (backendPort === frontendPort) throw new Error("API and UI must use different ports.");
   console.log("Starting reviewizard…");
   launch("API", "dev:backend");
   await ready(`${apiURL}/healthz`, 300000);
@@ -117,6 +125,10 @@ try {
     await ready(uiURL, 60000);
     if (!stopping) console.log(`\nreviewizard is running at ${uiURL}\nPress Ctrl+C to stop.`);
   }
+}
+
+try {
+  await start();
 } catch (error) {
   if (!stopping) await fail(error.message);
 }

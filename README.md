@@ -29,8 +29,16 @@ Then start the app:
 mise start
 ```
 
-Your default browser opens automatically when the app is ready. The UI is available
-at [http://127.0.0.1:5173](http://127.0.0.1:5173) if you need to open it again.
+Choose the ports under `[env]` in `mise.toml` before starting or restarting.
+
+| Setting | Used by |
+| --- | --- |
+| `REVIEWIZARD_FRONTEND_PORT` | Web UI |
+| `REVIEWIZARD_BACKEND_PORT` | Rust API |
+| `REVIEWIZARD_PROCESS_COMPOSE_PORT` | Process Compose's local control server, used by `mise dev` |
+
+Choose distinct, available ports between 1 and 65535. Your default browser opens
+at the configured frontend port when the app is ready.
 The first launch can take longer while dependencies are installed and the app builds.
 The API and UI run quietly in the background. Once ready, the terminal shows the
 app URL and **Press Ctrl+C to stop**. Leave that terminal open while you review;

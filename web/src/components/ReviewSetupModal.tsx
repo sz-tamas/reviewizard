@@ -83,7 +83,7 @@ export function ReviewSetupModal({ projects, initialProject, onClose, onSaved }:
             <ArrowRight className="review-setup-separator" size={20} />
             <div className="review-setup-field">
               <span>Merge into / base</span>
-              <ReviewDropdown fullWidth label="Review base branch" value={base} disabled={pending || !selectedHead}
+              <ReviewDropdown fullWidth label="Review base branch" value={base} disabled={pending || !selectedHead || selectedSide === "uncommitted"}
                 options={[
                   { value: "", label: main ? `auto (${main})` : "auto" },
                   ...list.map((b) => ({ value: b.name, label: b.isRemote ? `${b.name} (remote, last fetched)` : b.name })),
@@ -96,7 +96,7 @@ export function ReviewSetupModal({ projects, initialProject, onClose, onSaved }:
           <div className="review-setup-field">
             <span>from</span>
             <ReviewDropdown fullWidth label="Review starting commit" value={from}
-              disabled={pending || !selectedHead || commits.isPending}
+              disabled={pending || !selectedHead || commits.isPending || selectedSide === "uncommitted"}
               options={[
                 { value: "all", label: "All (whole branch)" },
                 ...(commits.data ?? []).map((c) => ({ value: c.sha, label: `${c.shortSha} — ${c.subject}` })),
@@ -109,10 +109,12 @@ export function ReviewSetupModal({ projects, initialProject, onClose, onSaved }:
               { value: "head", label: "Committed", disabled: sameBase && isCurrent, title: sameBase ? "This branch is its own base; select another base or a starting commit for a committed comparison" : undefined },
               { value: "index", label: "Staged", disabled: !isCurrent, title: "Includes committed changes and the Git index" },
               { value: "worktree", label: "Working tree", disabled: !isCurrent, title: "Includes committed changes, staged and unstaged edits, and untracked files" },
+              { value: "uncommitted", label: "Uncommitted", disabled: !isCurrent, title: "Compares HEAD with the working tree and includes non-ignored untracked files" },
             ]} />
         </div>}
         <p className="review-setup-note">{mode === "codebase"
           ? "Review the entire codebase as it is in this folder, including unchanged files, local edits and non-ignored untracked files."
+          : selectedSide === "uncommitted" ? "Compare the checked-out branch tip with the working tree, including non-ignored untracked files."
           : `${!isCurrent ? "Staged and working-tree comparisons require the checked-out branch. " : ""}A selected starting commit is included in the diff. Saving never switches branches or merges code.`}</p>
         {(error || (mode === "changes" && (branches.error || commits.error))) && <p role="alert" className="project-error">{error || (mode === "changes" ? branches.error?.message || commits.error?.message : "")}</p>}
         <div className="project-dialog-actions">

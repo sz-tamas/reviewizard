@@ -1,3 +1,5 @@
+import type { Side } from "../../api/types";
+
 // Legacy keys remain readable so changing the handoff UI does not erase saved templates.
 export type PromptKind = "reply" | "review" | "review:security" | "review:design" | "review:tests";
 
@@ -6,7 +8,7 @@ export interface ReviewVars {
   reviewId: number;
   headRef: string;
   baseRef: string;
-  side?: "head" | "index" | "worktree";
+  side?: Side;
   fromRef?: string;
   mode?: "changes" | "codebase";
 }
@@ -72,7 +74,9 @@ export function generateHandoffPrompt(vars: ReviewVars, repoPath: string, option
   const codebase = vars.mode === "codebase";
   const lensBrief = (brief: string) => codebase ? brief.replace("changed behavior", "behavior across the codebase").replace("changed behaviors", "codebase behaviors").replace("regression", "performance problem") : brief;
   const side = vars.side ?? "head";
-  const from = vars.fromRef ?? "all";
+  const localOnly = side === "uncommitted";
+  const from = localOnly ? "all" : vars.fromRef ?? "all";
+  const baseRef = localOnly ? "HEAD" : vars.baseRef;
   const reviewURL = `${vars.origin}/api/reviews/${vars.reviewId}`;
   const repositoryFocus = `Focus this review only on the repository at ${JSON.stringify(repoPath)}. If your agent workspace or project contains multiple repositories, use this folder as the working directory for all local inspection and Git commands; do not review sibling repositories or substitute the workspace's default repository.`;
   const reportingRules = [
@@ -93,7 +97,8 @@ export function generateHandoffPrompt(vars: ReviewVars, repoPath: string, option
     author: format.author, side,
   };
   const scope = {
-    mode: vars.mode ?? "changes", reviewId: vars.reviewId, headRef: vars.headRef, baseRef: vars.baseRef,
+    mode: vars.mode ?? "changes", reviewId: vars.reviewId, headRef: vars.headRef, baseRef,
+    ...(localOnly ? { coverage: "Working tree compared with HEAD, including non-ignored untracked files." } : {}),
     ...(codebase ? { coverage: "Entire codebase, including unchanged files. The diffURL inventories the selected source against an empty tree; inspect all files and report any coverage limits." } : {}),
     from, startingCommitInclusive: from !== "all", side, diffURL: `${reviewURL}/diff`,
   };
@@ -113,7 +118,7 @@ export function generateHandoffPrompt(vars: ReviewVars, repoPath: string, option
 ${codebase ? `Review the entire codebase in the saved source below, including unchanged files. Use the saved scope endpoint as the authoritative file inventory and content; this is a full codebase review.` : format.instruction}
 ${repositoryFocus}
 Repository: ${JSON.stringify(repoPath)}
-${codebase ? `Scope: Entire codebase; saved review ${vars.reviewId}; head ${JSON.stringify(vars.headRef)}; source side ${side}.` : `Saved review: ${vars.reviewId}; head ${JSON.stringify(vars.headRef)}; base ${JSON.stringify(vars.baseRef)}; from ${JSON.stringify(from)} (${from === "all" ? "whole branch" : "inclusive"}); source side ${side}.`}
+${codebase ? `Scope: Entire codebase; saved review ${vars.reviewId}; head ${JSON.stringify(vars.headRef)}; source side ${side}.` : localOnly ? `Saved review ${vars.reviewId}. Compare HEAD on ${JSON.stringify(vars.headRef)} with the working tree, including non-ignored untracked files. Source side ${side}.` : `Saved review: ${vars.reviewId}; head ${JSON.stringify(vars.headRef)}; base ${JSON.stringify(vars.baseRef)}; from ${JSON.stringify(from)} (${from === "all" ? "whole branch" : "inclusive"}); source side ${side}.`}
 
 ## Selected lenses
 ${lenses.map((lens) => `- ${lens.label}: ${lensBrief(lens.brief)}`).join("\n")}

@@ -47,6 +47,12 @@ pub fn render(review: &Review, instructions: bool, base_url: &str) -> String {
             review.head_ref,
             short_sha(&review.head_sha)
         )
+    } else if review.scope_side == crate::services::store::Side::Uncommitted {
+        format!(
+            "# Review: Uncommitted changes · {} @ {}\n\n",
+            review.head_ref,
+            short_sha(&review.head_sha)
+        )
     } else {
         format!(
             "# Review: {} → {} @ {}\n\n",
@@ -62,6 +68,10 @@ pub fn render(review: &Review, instructions: bool, base_url: &str) -> String {
             crate::services::review::side_label(review.scope_side, &review.head_ref)
         )
         .unwrap();
+    } else if review.scope_side == crate::services::store::Side::Uncommitted {
+        out.push_str(
+            "Scope: Working tree compared with HEAD, including non-ignored untracked files.\n\n",
+        );
     } else if review.scope_configured {
         writeln!(
             out,

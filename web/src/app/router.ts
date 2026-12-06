@@ -4,8 +4,9 @@ import { rootRoute } from "@/routes/__root";
 import { workspaceRoute } from "@/routes/index";
 import { projectsRoute } from "@/routes/projects";
 import { reviewsRoute } from "@/routes/reviews";
+import { endpointsRoute } from "@/routes/endpoints";
 
-const routeTree = rootRoute.addChildren([workspaceRoute, projectsRoute, reviewsRoute]);
+const routeTree = rootRoute.addChildren([workspaceRoute, projectsRoute, reviewsRoute, endpointsRoute]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
   return createRouter({

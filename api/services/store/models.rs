@@ -7,6 +7,7 @@ pub enum Side {
     Head,
     Worktree,
     Index,
+    Uncommitted,
 }
 impl Side {
     pub fn parse(value: &str) -> Option<Self> {
@@ -14,14 +15,32 @@ impl Side {
             "" | "head" => Some(Self::Head),
             "worktree" => Some(Self::Worktree),
             "index" => Some(Self::Index),
+            "uncommitted" => Some(Self::Uncommitted),
             _ => None,
         }
     }
-    pub fn flags(self) -> (bool, bool) {
-        (self == Self::Worktree, self == Self::Index)
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Worktree => "worktree",
+            Self::Index => "index",
+            Self::Uncommitted => "uncommitted",
+        }
     }
-    pub fn from_flags(worktree: bool, indexed: bool) -> Self {
-        if indexed {
+    pub fn is_worktree(self) -> bool {
+        matches!(self, Self::Worktree | Self::Uncommitted)
+    }
+    pub fn flags(self) -> (bool, bool, bool) {
+        (
+            self.is_worktree(),
+            self == Self::Index,
+            self == Self::Uncommitted,
+        )
+    }
+    pub fn from_flags(worktree: bool, indexed: bool, uncommitted: bool) -> Self {
+        if uncommitted {
+            Self::Uncommitted
+        } else if indexed {
             Self::Index
         } else if worktree {
             Self::Worktree

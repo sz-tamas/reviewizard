@@ -78,9 +78,9 @@ test("sideLabel words every non-head side the way the Rust server's review::side
   const rust = readFileSync(join(__dirname, "..", "..", "..", "api", "services", "review", "content.rs"), "utf8");
   const body = rust.match(/pub fn side_label\([^)]*\) -> &str \{([\s\S]*?)\n\}/);
   expect(body, "api/services/review/content.rs defines no side_label").not.toBeNull();
-  const cases = [...body![1].matchAll(/Side::(Index|Worktree) => "([^"]+)"/g)];
+  const cases = [...body![1].matchAll(/Side::(Index|Worktree|Uncommitted) => "([^"]+)"/g)];
   // Head answers with the requested ref; the other sides have fixed wording.
-  expect(cases.length, "expected the index and worktree cases").toBe(2);
+  expect(cases.length, "expected all local source cases").toBe(3);
   for (const [, name, wording] of cases) {
     expect(sideLabel(name.toLowerCase() as Side, "HEAD"), name).toBe(wording);
   }

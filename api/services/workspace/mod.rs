@@ -12,6 +12,7 @@ use std::{
 pub struct Workspace {
     pub root: PathBuf,
     projects: Arc<RwLock<BTreeMap<i64, crate::services::store::Project>>>,
+    pub endpoints: crate::services::endpoints::Index,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +35,7 @@ impl Workspace {
         Ok(Self {
             root,
             projects: Default::default(),
+            endpoints: Default::default(),
         })
     }
     pub fn register(&self, project: crate::services::store::Project) -> Result<(), ServiceError> {
@@ -60,23 +62,32 @@ impl Workspace {
                 .into_owned()
         })
     }
+    fn registered_paths(&self, id: i64) -> Result<(PathBuf, PathBuf), ServiceError> {
+        let projects = self.projects.read().map_err(ServiceError::internal)?;
+        let project = projects
+            .get(&id)
+            .ok_or_else(|| ServiceError::missing("project not found"))?;
+        let path = PathBuf::from(&project.path);
+        let canonical = path.canonicalize().map_err(ServiceError::from)?;
+        if canonical != Path::new(&project.canonical_path) {
+            return Err(ServiceError::bad("project folder identity has changed"));
+        }
+        if !canonical.join(".git").exists() {
+            return Err(ServiceError::bad("project is no longer a Git repository"));
+        }
+        Ok((path, canonical))
+    }
+
+    pub fn project_root(&self, id: i64) -> Result<PathBuf, ServiceError> {
+        self.registered_paths(id).map(|(_, canonical)| canonical)
+    }
+
     pub fn repo(&self, name: &str) -> Result<Repo, ServiceError> {
         if let Some(id) = name.strip_prefix("@project/") {
             let id: i64 = id
                 .parse()
                 .map_err(|_| ServiceError::bad("invalid project ID"))?;
-            let projects = self.projects.read().map_err(ServiceError::internal)?;
-            let project = projects
-                .get(&id)
-                .ok_or_else(|| ServiceError::missing("project not found"))?;
-            let path = PathBuf::from(&project.path);
-            let canonical = path.canonicalize().map_err(ServiceError::from)?;
-            if canonical != Path::new(&project.canonical_path) {
-                return Err(ServiceError::bad("project folder identity has changed"));
-            }
-            if !path.join(".git").exists() {
-                return Err(ServiceError::bad("project is no longer a Git repository"));
-            }
+            let (path, _) = self.registered_paths(id)?;
             return Ok(Repo { path });
         }
         if name.is_empty() {

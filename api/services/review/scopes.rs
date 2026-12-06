@@ -54,6 +54,9 @@ pub async fn validate_scope(
     if !matches!(mode, "changes" | "codebase") {
         return Err(ServiceError::bad("mode must be changes or codebase"));
     }
+    if mode == "codebase" && side == Side::Uncommitted {
+        return Err(ServiceError::bad("Uncommitted is a changed-files scope"));
+    }
     valid_ref(head)?;
     // A whole-folder review follows the working tree, even with detached or unborn HEAD.
     let folder = mode == "codebase" && side == Side::Worktree && head == "HEAD";
@@ -83,7 +86,7 @@ pub async fn validate_scope(
         let current = crate::utils::process::checked(output, &args)?;
         if String::from_utf8_lossy(&current).trim() != head {
             return Err(ServiceError::bad(
-                "Staged and working-tree reviews require the checked-out branch",
+                "Reviews of local changes require the checked-out branch",
             ));
         }
     }
@@ -100,6 +103,9 @@ pub async fn validate_scope(
             String::from_utf8_lossy(&empty).trim().into(),
             "all".into(),
         ));
+    }
+    if side == Side::Uncommitted {
+        return Ok((base.into(), sha.clone(), sha, from.into()));
     }
     let base = if base.is_empty() {
         repo.main_branch().await
@@ -136,12 +142,18 @@ pub async fn create(
     input: CreateScope,
 ) -> Result<Review, ServiceError> {
     let repo = workspace.repo(&format!("@project/{id}"))?;
+    // Keep a valid branch comparison so the reviewer can switch sources later.
+    let comparison_side = if input.mode == "changes" && input.side == Side::Uncommitted {
+        Side::Worktree
+    } else {
+        input.side
+    };
     let (base, sha, _, from) = validate_scope(
         &repo,
         &input.head,
         &input.base,
         &input.from,
-        input.side,
+        comparison_side,
         &input.mode,
     )
     .await?;

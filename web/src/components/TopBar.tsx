@@ -1,5 +1,6 @@
 import type { ComboOption } from "./Combobox";
 import { AppHeader } from "./AppHeader";
+import { ProjectsBackLink } from "./ProjectsBackLink";
 import { ReviewIdentity, reviewSourceLabel } from "./ReviewIdentity";
 import { ReviewDropdown } from "./ReviewDropdown";
 import { ReviewStats } from "./ReviewStats";
@@ -66,18 +67,19 @@ export function TopBar({ selection: s, actions, status }: Props) {
   const source = reviewSourceLabel(s.side);
   const completed = status.review?.status === "completed";
   const codebase = status.review?.scopeMode === "codebase";
-  const scopeTitle = codebase ? `Entire codebase: ${source} on ${s.head}` : `Before: ${status.baseSha || status.review?.baseRef || s.base || "auto"} — ${s.from === "all" ? "merge-base with the selected base" : `parent of ${s.from}, so that commit is included`}\nAfter: ${source}${s.side === "worktree" ? " (committed, staged, unstaged and untracked)" : s.side === "index" ? " (committed plus the Git index)" : ` on ${s.head}`}`;
+  const scopeTitle = codebase ? `Entire codebase: ${source} on ${s.head}` : s.side === "uncommitted" ? "Before: HEAD\nAfter: Working tree, including non-ignored untracked files" : `Before: ${status.baseSha || status.review?.baseRef || s.base || "auto"} — ${s.from === "all" ? "merge-base with the selected base" : `parent of ${s.from}, so that commit is included`}\nAfter: ${source}${s.side === "worktree" ? " (committed, staged, unstaged and untracked)" : s.side === "index" ? " (committed plus the Git index)" : ` on ${s.head}`}`;
   return (
     <>
       <AppHeader />
       <section className="review-overview" aria-label="Review overview">
+        <ProjectsBackLink />
         <ReviewIdentity repoName={repoName} head={s.head} base={s.base} from={s.from} source={source}
           review={status.review} fileCount={status.fileCount} scopeTitle={scopeTitle} />
         <ReviewStats {...status} completed={completed} />
         <div className="review-header-actions">
           <ReviewDropdown label={`Review source: ${source}`} value={s.side}
             disabled={s.loading || !status.review} onChange={(value) => s.onSideChange(value as Side)}
-            options={[{ value: "head", label: "Committed" }, { value: "index", label: "Staged" }, { value: "worktree", label: "Working tree" }]} />
+            options={[{ value: "head", label: "Committed" }, { value: "index", label: "Staged" }, { value: "worktree", label: "Working tree" }, ...(codebase || !status.review ? [] : [{ value: "uncommitted", label: "Uncommitted" }])]} />
           <button className="review-action-primary" onClick={actions.onShowPrompts} disabled={!status.review}><Sparkles size={17} />AI Review Handoff</button>
           <div className="review-complete-group">
             <button className="review-action" onClick={actions.onComplete} disabled={!status.review || !actions.onComplete}><Check size={17} />{completed ? "Reopen Review" : "Complete Review"}</button>

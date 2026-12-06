@@ -53,7 +53,7 @@ pub struct File {
 async fn read(repo: Repo, q: &FileQuery) -> Result<(Vec<u8>, bool), ServiceError> {
     validate_path(&q.path)?;
     match q.side.as_str() {
-        "worktree" => Ok((
+        "worktree" | "uncommitted" => Ok((
             super::review::read_side(&repo, &q.reference, &q.path, super::store::Side::Worktree)
                 .await?,
             true,
@@ -77,7 +77,7 @@ async fn read(repo: Repo, q: &FileQuery) -> Result<(Vec<u8>, bool), ServiceError
             }
         }
         _ => Err(ServiceError::bad(
-            "invalid side: want \"head\", \"worktree\" or \"index\"",
+            "invalid side: want \"head\", \"worktree\", \"index\" or \"uncommitted\"",
         )),
     }
 }

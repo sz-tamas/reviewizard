@@ -30,6 +30,7 @@ pub fn router() -> Router<Arc<AppState>> {
             axum::routing::delete(projects::remove),
         )
         .route("/api/project-folders", get(projects::folders))
+        .route("/api/projects/{id}/endpoints", get(projects::endpoints))
         .route(
             "/api/projects/{id}/reviews",
             get(projects::reviews).post(projects::create_review),

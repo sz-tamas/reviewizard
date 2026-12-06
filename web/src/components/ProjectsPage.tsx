@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUp, BookOpen, CheckCircle2, Clock3, Code2, FileText, Folder, GitBranch, Plus, Scale, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUp, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Clock3, Code2, FileText, Folder, GitBranch, Network, Plus, Scale, Trash2 } from "lucide-react";
 import { api } from "../api/api";
 import type { Project, Review } from "../api/types";
 import { repositoriesQueryOptions } from "../api/queries";
+import { getString, setBool } from "../preferences/storage";
 import { absoluteTime, relativeTime } from "../utils/time";
 import { ReviewSetupModal } from "./ReviewSetupModal";
 import { LanguageIcon } from "./FileTypeIcon";
 import { AppHeader } from "./AppHeader";
+import { ProjectIdentity } from "./ProjectIdentity";
 import { ReviewIdentity, reviewSourceLabel } from "./ReviewIdentity";
 import { ReviewStats } from "./ReviewStats";
 import { Modal } from "./Modal";
@@ -93,15 +95,22 @@ function AddProject({ onClose, onAdded }: { onClose: () => void; onAdded: (proje
 function ProjectCard({ project, selected, onSelect, onRemove, onConfigure }: {
   project: Project; selected: boolean; onSelect: () => void; onRemove: () => void; onConfigure: () => void;
 }) {
+  const collapsedKey = `reviewizard.projectCollapsed.${project.id}`;
+  const [expanded, setExpanded] = useState(() => getString(collapsedKey) !== "true");
+  function toggleDetails() {
+    setBool(collapsedKey, expanded);
+    setExpanded(!expanded);
+  }
+  const detailsId = `project-${project.id}-reviews`;
   const reviews = useQuery({ queryKey: ["project", project.id, "reviews"], queryFn: ({ signal }) => api.projectReviews(project.id, signal), refetchInterval: 15000 });
   return (
     <article className={`project-card${selected ? " is-selected" : ""}`}>
-      <div className="project-card-identity">
-        <Folder className="project-folder-icon" size={34} />
-        <div className="project-card-description">
-          <button className="project-name" onClick={onSelect} aria-pressed={selected}>{project.name}</button>
-          <p className="project-path" title={project.path}>{project.path}</p>
-        </div>
+      <div className="project-card-heading">
+        <button type="button" className="project-icon-action" aria-expanded={expanded} aria-controls={detailsId}
+          aria-label={`Review details for ${project.name}`} onClick={toggleDetails}>
+          {expanded ? <ChevronDown size={20} aria-hidden="true" /> : <ChevronRight size={20} aria-hidden="true" />}
+        </button>
+        <ProjectIdentity project={project} onSelect={onSelect} selected={selected} />
       </div>
       <div className="project-saved-actions">
         <div className="project-card-stats">
@@ -114,15 +123,43 @@ function ProjectCard({ project, selected, onSelect, onRemove, onConfigure }: {
           <Trash2 size={18} aria-hidden="true" />
         </button>
       </div>
-      <ProjectMetadata metadata={project.metadata} />
-      <div className="project-saved-reviews" aria-label={`Saved reviews for ${project.name}`}>
-        {reviews.isPending && <p role="status">Loading saved reviews…</p>}
-        {reviews.error && <p className="project-error" role="alert">{reviews.error.message}</p>}
-        {reviews.data?.map((review) => <SavedReviewCard key={review.id} review={review} repoName={project.name} />)}
-        <button type="button" className="project-add-review-card" onClick={onConfigure}>
-          <Plus size={24} aria-hidden="true" />
-          Add review
-        </button>
+      <div className="project-metadata-row">
+        <ProjectMetadata metadata={project.metadata} />
+        {!expanded && <div className="project-viewer-actions" role="group" aria-label={`Actions for ${project.name}`}>
+          <a className="project-icon-button" href={`/endpoints?project=${project.id}`}
+            aria-label="HTTP Endpoint Viewer" title="HTTP Endpoint Viewer">
+            <Network size={18} aria-hidden="true" />
+          </a>
+          {reviews.data?.map((review) => {
+            const completed = review.status === "completed";
+            const label = `Open review #${review.id}: ${review.headRef}${completed ? " (completed)" : ""}`;
+            return <a key={review.id} className="project-icon-button" href={`/reviews?review=${review.id}`}
+              aria-label={label} title={label}>
+              {completed ? <CheckCircle2 size={18} aria-hidden="true" /> : <Code2 size={18} aria-hidden="true" />}
+            </a>;
+          })}
+          <button type="button" className="project-icon-button" onClick={onConfigure} aria-label="Add review" title="Add review">
+            <Plus size={20} aria-hidden="true" />
+          </button>
+        </div>}
+      </div>
+      {reviews.isPending && <p className="project-reviews-status" role="status">Loading saved reviews…</p>}
+      {reviews.error && <p className="project-reviews-status project-error" role="alert">{reviews.error.message}</p>}
+      <div id={detailsId} className="project-expanded-details" hidden={!expanded}>
+        {expanded && <>
+          <div className="project-endpoint-action">
+            <a className="review-action" href={`/endpoints?project=${project.id}`}>
+              <Network size={14} aria-hidden="true" /> HTTP Endpoint Viewer
+            </a>
+          </div>
+          <div className="project-saved-reviews" aria-label={`Saved reviews for ${project.name}`}>
+            {reviews.data?.map((review) => <SavedReviewCard key={review.id} review={review} repoName={project.name} />)}
+            <button type="button" className="project-add-review-card" onClick={onConfigure}>
+              <Plus size={24} aria-hidden="true" />
+              Add review
+            </button>
+          </div>
+        </>}
       </div>
     </article>
   );

@@ -16,7 +16,7 @@ interface Props {
   onSelect: (path: string) => void;
   onToggleReviewed: (path: string, reviewed: boolean) => void;
   onToggleFolder: (paths: string[], reviewed: boolean) => void;
-  onAddFile: () => void;
+  onAddFile?: () => void;
   onCollapse: () => void;
   searchRef?: RefObject<HTMLInputElement>;
   scopeSummary?: string;
@@ -287,14 +287,14 @@ export function FileExplorer({
               ? `${shown.length} match${shown.length === 1 ? "" : "es"}`
               : `${reviewedCount}/${changedFiles.length} reviewed`}
           </span>
-          <button
+          {onAddFile && <button
             className="btn btn-icon explorer-add"
             onClick={onAddFile}
             title="Comment on a file the branch didn't change"
             aria-label="Add a file to comment on"
           >
             <IconPlus />
-          </button>
+          </button>}
           <button
             className="btn btn-icon pane-collapse"
             onClick={onCollapse}

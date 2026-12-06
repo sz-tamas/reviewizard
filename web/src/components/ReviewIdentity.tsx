@@ -14,11 +14,13 @@ interface Props {
 }
 
 export function reviewSourceLabel(side: Side): string {
+  if (side === "uncommitted") return "Uncommitted";
   return side === "head" ? "Committed" : side === "index" ? "Staged" : "Working tree";
 }
 
 export function ReviewIdentity({ repoName, head, base, from, source, review, fileCount, scopeTitle, heading: Heading = "h1" }: Props) {
   const codebase = review?.scopeMode === "codebase";
+  const localOnly = review?.scopeSide === "uncommitted";
   return (
     <div className="review-identity">
       <div className="review-emblem"><Code2 size={27} aria-hidden="true" /></div>
@@ -26,10 +28,11 @@ export function ReviewIdentity({ repoName, head, base, from, source, review, fil
         <Heading>{repoName || "Review"}<span> / </span>{head || "Select a saved review"}</Heading>
         <p title={scopeTitle}>
           Review: {source}{review?.scopeConfigured === false ? " (legacy default)" : ""}
-          {!codebase && <><span> • </span>Base: {review?.baseRef || base || "auto"}</>}
+          {localOnly && <><span> • </span>Base: HEAD</>}
+          {!codebase && !localOnly && <><span> • </span>Base: {review?.baseRef || base || "auto"}</>}
           <span> • </span>Scope: {codebase ? "Entire codebase" : "Changed files"}{fileCount !== undefined && ` (${fileCount})`}
         </p>
-        {!codebase && from !== "all" && <p className="review-from">From {from.slice(0, 7)} (inclusive)</p>}
+        {!codebase && !localOnly && from !== "all" && <p className="review-from">From {from.slice(0, 7)} (inclusive)</p>}
       </div>
     </div>
   );

@@ -11,8 +11,21 @@ const reactCompiler = babel({
 });
 
 // The frontend is served separately; dev proxies API requests to Rust.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), "REVIEWIZARD_");
+  const frontendPort = Number(env.REVIEWIZARD_FRONTEND_PORT);
+  const backendPort = Number(env.REVIEWIZARD_BACKEND_PORT);
+  if (command === "serve") {
+    for (const [name, port] of [
+      ["REVIEWIZARD_FRONTEND_PORT", frontendPort],
+      ["REVIEWIZARD_BACKEND_PORT", backendPort],
+    ] as const) {
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(`Set ${name} in mise.toml to a port between 1 and 65535.`);
+      }
+    }
+  }
+
   return {
     plugins: [tailwindcss(), react(), reactCompiler],
     resolve: {
@@ -23,9 +36,15 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
     },
     server: {
+      port: frontendPort,
+      strictPort: true,
       proxy: {
-        "/api": env.REVIEWIZARD_API_URL || "http://127.0.0.1:7777",
+        "/api": env.REVIEWIZARD_API_URL || `http://127.0.0.1:${backendPort}`,
       },
+    },
+    preview: {
+      port: frontendPort,
+      strictPort: true,
     },
   };
 });
